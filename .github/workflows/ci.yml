@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: raku-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -18,11 +22,13 @@ jobs:
       - name: Download source
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SOURCE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           curl --fail --location \
             --header "Accept: application/vnd.github+json" \
             --header "Authorization: Bearer $GH_TOKEN" \
-            https://api.github.com/repos/dev-mahiru/raku/tarball/main \
+            "https://api.github.com/repos/$SOURCE_REPO/tarball/$SOURCE_REF" \
             --output /tmp/raku-source.tar.gz
           tar -xzf /tmp/raku-source.tar.gz --strip-components=1 -C "$GITHUB_WORKSPACE"
 
@@ -37,6 +43,67 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Format Rust source
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          before="$(sha256sum src/main.rs | cut -d' ' -f1)"
+          cargo fmt --all
+          after="$(sha256sum src/main.rs | cut -d' ' -f1)"
+          echo "RUST_FORMAT_CHANGED=$([[ "$before" != "$after" ]] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      - name: Generate dependency lockfile
+        run: |
+          if [ -f Cargo.lock ]; then
+            echo "LOCKFILE_CREATED=false" >> "$GITHUB_ENV"
+          else
+            cargo generate-lockfile
+            echo "LOCKFILE_CREATED=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Commit formatting and lockfile
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          update_file() {
+            path="$1"
+            encoded="$(base64 -w0 "$path")"
+            current="$(curl --fail --silent --show-error \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$path?ref=main")"
+            sha="$(printf '%s' "$current" | jq -r '.sha // empty')"
+
+            if [ -n "$sha" ]; then
+              payload="$(jq -n --arg message "chore: format source and add Cargo.lock" \
+                --arg content "$encoded" --arg sha "$sha" \
+                '{message:$message,content:$content,sha:$sha,branch:"main"}')"
+            else
+              payload="$(jq -n --arg message "chore: format source and add Cargo.lock" \
+                --arg content "$encoded" \
+                '{message:$message,content:$content,branch:"main"}')"
+            fi
+
+            curl --fail-with-body --silent --show-error --request PUT \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              --header "Content-Type: application/json" \
+              --data "$payload" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$path"
+          }
+
+          if [ "$RUST_FORMAT_CHANGED" = "true" ]; then
+            update_file src/main.rs
+          fi
+
+          if [ "$LOCKFILE_CREATED" = "true" ]; then
+            update_file Cargo.lock
+          fi
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
       - name: Build release
         run: cargo build --release
 
@@ -46,4 +113,4 @@ jobs:
           name: raku-linux-x86_64
           path: target/release/raku
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
