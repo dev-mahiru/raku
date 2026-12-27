@@ -2,8 +2,8 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::process::Command;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
@@ -164,7 +164,11 @@ impl Fm {
     fn toggle_sidebar(&self) {
         let showing = self.sidebar.is_visible();
         self.sidebar.set_visible(!showing);
-        self.status.set_text(if showing { "Sidebar hidden" } else { "Sidebar shown" });
+        self.status.set_text(if showing {
+            "Sidebar hidden"
+        } else {
+            "Sidebar shown"
+        });
     }
 
     fn drop_destination(&self, x: f64, y: f64) -> PathBuf {
@@ -172,7 +176,11 @@ impl Fm {
         while let Some(w) = widget {
             if w.has_css_class("cell") {
                 if let Ok(index) = w.widget_name().parse::<u32>() {
-                    if let Some(object) = self.store.item(index).and_downcast::<glib::BoxedAnyObject>() {
+                    if let Some(object) = self
+                        .store
+                        .item(index)
+                        .and_downcast::<glib::BoxedAnyObject>()
+                    {
                         let item = object.borrow::<Item>();
                         if item.dir {
                             return item.path.clone();
@@ -188,7 +196,10 @@ impl Fm {
 
     fn drop_paths(self: &Rc<Self>, files: Vec<PathBuf>, destination: PathBuf, move_files: bool) {
         let mut seen = HashSet::new();
-        let files: Vec<PathBuf> = files.into_iter().filter(|path| seen.insert(path.clone())).collect();
+        let files: Vec<PathBuf> = files
+            .into_iter()
+            .filter(|path| seen.insert(path.clone()))
+            .collect();
         if files.is_empty() {
             return;
         }
@@ -196,12 +207,19 @@ impl Fm {
             self.status.set_text("Another file operation is running");
             return;
         }
-        self.status.set_text(if move_files { "Moving dropped files…" } else { "Copying dropped files…" });
+        self.status.set_text(if move_files {
+            "Moving dropped files…"
+        } else {
+            "Copying dropped files…"
+        });
         let fm = self.clone();
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
-                files.iter().try_for_each(|path| transfer(path, &destination, move_files))
-            }).await;
+                files
+                    .iter()
+                    .try_for_each(|path| transfer(path, &destination, move_files))
+            })
+            .await;
             fm.busy.set(false);
             fm.done(result.unwrap_or_else(|_| Err(io::Error::other("Drop operation failed"))));
         });
@@ -237,26 +255,35 @@ impl Fm {
                     }
                     let path = entry.path();
                     // Follow directory symlinks such as /bin, /sbin and /lib*.
-                    let Ok(meta) = fs::metadata(&path).or_else(|_| fs::symlink_metadata(&path)) else {
+                    let Ok(meta) = fs::metadata(&path).or_else(|_| fs::symlink_metadata(&path))
+                    else {
                         continue;
                     };
-                    let time = meta.modified().ok()
+                    let time = meta
+                        .modified()
+                        .ok()
                         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                         .map_or(0, |d| d.as_secs() as i64);
-                    items.push(Item { name, path, dir: meta.is_dir(), size: meta.len(), time });
+                    items.push(Item {
+                        name,
+                        path,
+                        dir: meta.is_dir(),
+                        size: meta.len(),
+                        time,
+                    });
                 }
                 items.sort_by_cached_key(|item| (!item.dir, item.name.to_lowercase()));
                 let message = format!("{} items", items.len());
                 (items, message)
-            }).await;
+            })
+            .await;
 
             let Some(fm) = weak.upgrade() else { return };
             if fm.load_generation.get() != ticket {
                 return;
             }
-            let (items, message) = result.unwrap_or_else(|error| {
-                (Vec::new(), format!("Directory load failed: {error:?}"))
-            });
+            let (items, message) = result
+                .unwrap_or_else(|error| (Vec::new(), format!("Directory load failed: {error:?}")));
             let total = items.len();
             let mut pending = items.into_iter().map(glib::BoxedAnyObject::new);
             let batch_fm = fm.clone();
@@ -278,7 +305,9 @@ impl Fm {
                     batch_fm.update_preview();
                     glib::ControlFlow::Break
                 } else {
-                    batch_fm.status.set_text(&format!("Loading {loaded}/{total}…"));
+                    batch_fm
+                        .status
+                        .set_text(&format!("Loading {loaded}/{total}…"));
                     glib::ControlFlow::Continue
                 }
             });
@@ -286,7 +315,10 @@ impl Fm {
     }
 
     fn add_favorite(self: &Rc<Self>) {
-        let target = self.selected().into_iter().next()
+        let target = self
+            .selected()
+            .into_iter()
+            .next()
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| self.dir.borrow().clone());
         if self.add_favorite_path(target, true) {
@@ -300,7 +332,8 @@ impl Fm {
         if !path.is_dir() || self.places.borrow().iter().any(|(saved, _)| saved == &path) {
             return false;
         }
-        let caption = path.file_name()
+        let caption = path
+            .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| path.display().to_string());
@@ -318,12 +351,20 @@ impl Fm {
         // use Computer as the stable lower boundary; otherwise append as fallback.
         let mut places = self.places.borrow_mut();
         let trash = trash_files_dir();
-        let insert_at = places.iter().position(|(saved, _)| saved == &trash)
-            .or_else(|| places.iter().position(|(saved, _)| saved.as_path() == Path::new("/")))
+        let insert_at = places
+            .iter()
+            .position(|(saved, _)| saved == &trash)
+            .or_else(|| {
+                places
+                    .iter()
+                    .position(|(saved, _)| saved.as_path() == Path::new("/"))
+            })
             .unwrap_or(places.len());
-        let sibling = insert_at.checked_sub(1)
+        let sibling = insert_at
+            .checked_sub(1)
             .and_then(|index| places.get(index).map(|(_, button)| button.clone()));
-        self.favorites_box.insert_child_after(&button, sibling.as_ref());
+        self.favorites_box
+            .insert_child_after(&button, sibling.as_ref());
         places.insert(insert_at, (path.clone(), button));
         drop(places);
 
@@ -394,7 +435,11 @@ impl Fm {
     fn mark(&self) {
         let dir = self.dir.borrow();
         let set = |b: &gtk::Widget, on: bool| {
-            if on { b.add_css_class("on") } else { b.remove_css_class("on") }
+            if on {
+                b.add_css_class("on")
+            } else {
+                b.remove_css_class("on")
+            }
         };
         for (p, b) in self.places.borrow().iter() {
             set(b.upcast_ref(), *p == *dir);
@@ -409,19 +454,28 @@ impl Fm {
 
     fn update_preview(&self) {
         if let Some(path) = self.selected().into_iter().next() {
-            let name = path.file_name()
+            let name = path
+                .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.to_string_lossy().into_owned());
             let meta = fs::metadata(&path).ok();
             let dir = meta.as_ref().is_some_and(|m| m.is_dir());
             let size = meta.as_ref().map_or(0, |m| m.len());
-            let modified = meta.as_ref()
+            let modified = meta
+                .as_ref()
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_secs() as i64);
-            let item = Item { name: name.clone(), path: path.clone(), dir, size, time: modified };
+            let item = Item {
+                name: name.clone(),
+                path: path.clone(),
+                dir,
+                size,
+                time: modified,
+            };
             let (content_type, _) = guess_type(&name);
-            let is_image = !dir && content_type.starts_with("image/")
+            let is_image = !dir
+                && content_type.starts_with("image/")
                 && meta.as_ref().is_some_and(|m| m.is_file());
             let kind = if dir {
                 "Folder".to_string()
@@ -429,12 +483,10 @@ impl Fm {
                 gio::content_type_get_description(&content_type).to_string()
             };
             let detail = if dir {
-                format!(
-                    "Items: …\nModified: {}",
-                    date(modified)
-                )
+                format!("Items: …\nModified: {}", date(modified))
             } else if is_image {
-                let format = path.extension()
+                let format = path
+                    .extension()
                     .map(|e| e.to_string_lossy().to_uppercase())
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "Unknown".to_string());
@@ -461,7 +513,9 @@ impl Fm {
                 glib::spawn_future_local(async move {
                     let count = gio::spawn_blocking(move || {
                         fs::read_dir(count_path).map_or(0, |entries| entries.count())
-                    }).await.unwrap_or(0);
+                    })
+                    .await
+                    .unwrap_or(0);
                     if image.widget_name() == tag {
                         metadata.set_text(&format!("Items: {count}\nModified: {}", date(modified)));
                     }
@@ -513,10 +567,17 @@ impl Fm {
             }
         } else {
             let dir = self.dir.borrow().clone();
-            let name = dir.file_name()
+            let name = dir
+                .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "Computer".to_string());
-            let item = Item { name: name.clone(), path: dir.clone(), dir: true, size: 0, time: 0 };
+            let item = Item {
+                name: name.clone(),
+                path: dir.clone(),
+                dir: true,
+                size: 0,
+                time: 0,
+            };
             self.preview_icon.add_css_class("detail-folder-icon");
             self.preview_icon.set_widget_name(&dir.to_string_lossy());
             self.preview_icon.set_from_gicon(&icon_for(&item));
@@ -568,7 +629,12 @@ impl Fm {
             if let Ok(Err(e)) = result {
                 return fm.status.set_text(&e);
             }
-            let mount = fm.seen.borrow().iter().find(|x| x.dev == d.dev).and_then(|x| x.mount.clone());
+            let mount = fm
+                .seen
+                .borrow()
+                .iter()
+                .find(|x| x.dev == d.dev)
+                .and_then(|x| x.mount.clone());
             if let Some(m) = mount {
                 fm.go(m);
             }
@@ -607,7 +673,11 @@ impl Fm {
     }
 
     fn popup(&self, child: &impl IsA<gtk::Widget>) {
-        let pop = gtk::Popover::builder().has_arrow(false).halign(gtk::Align::Start).child(child).build();
+        let pop = gtk::Popover::builder()
+            .has_arrow(false)
+            .halign(gtk::Align::Start)
+            .child(child)
+            .build();
         let (x, y) = self.at.get();
         pop.set_parent(&self.area);
         pop.set_pointing_to(Some(&gdk::Rectangle::new(x, y, 1, 1)));
@@ -654,7 +724,11 @@ impl Fm {
             ("", "", |_| {}),
             ("Properties", "", |f| f.properties()),
         ];
-        let item = if self.is_trash_dir() { trash_item } else { normal_item };
+        let item = if self.is_trash_dir() {
+            trash_item
+        } else {
+            normal_item
+        };
         let normal_space: &[(&str, &str, Act)] = &[
             ("New folder", "Ctrl+Shift+N", |f| f.mkdir()),
             ("New file", "", |f| f.mkfile()),
@@ -664,14 +738,20 @@ impl Fm {
             ("Select all", "Ctrl+A", |f| {
                 f.sel.select_all();
             }),
-            ("Hidden files", "Ctrl+Shift+H", |f| f.hidden.set_active(!f.hidden.is_active())),
+            ("Hidden files", "Ctrl+Shift+H", |f| {
+                f.hidden.set_active(!f.hidden.is_active())
+            }),
             ("Refresh", "F5", |f| f.load()),
         ];
         let trash_space: &[(&str, &str, Act)] = &[
             ("Empty Trash", "", |f| f.confirm_empty_trash()),
             ("Refresh", "F5", |f| f.load()),
         ];
-        let space = if self.is_trash_dir() { trash_space } else { normal_space };
+        let space = if self.is_trash_dir() {
+            trash_space
+        } else {
+            normal_space
+        };
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         for &(label, hint, act) in if on_item { item } else { space } {
             if label.is_empty() {
@@ -690,17 +770,24 @@ impl Fm {
     }
 
     fn open_with(self: &Rc<Self>) {
-        let Some(path) = self.selected().into_iter().next() else { return };
+        let Some(path) = self.selected().into_iter().next() else {
+            return;
+        };
         let file = gio::File::for_path(&path);
         let flags = gio::FileQueryInfoFlags::NONE;
         let info = file.query_info("standard::content-type", flags, gio::Cancellable::NONE);
         let kind = info.ok().and_then(|i| i.content_type()).unwrap_or_default();
         let mut apps = gio::AppInfo::all_for_type(&kind);
         if apps.is_empty() {
-            apps = gio::AppInfo::all().into_iter().filter(|a| a.should_show()).collect();
+            apps = gio::AppInfo::all()
+                .into_iter()
+                .filter(|a| a.should_show())
+                .collect();
         }
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let command = gtk::Entry::builder().placeholder_text("command, e.g. mpv").build();
+        let command = gtk::Entry::builder()
+            .placeholder_text("command, e.g. mpv")
+            .build();
         list.append(&command);
         for app in apps {
             let row = menu_row(&app.name(), "");
@@ -737,7 +824,10 @@ impl Fm {
         let picked = self.selected().into_iter().next().filter(|p| p.is_dir());
         let dir = picked.unwrap_or_else(|| self.dir.borrow().clone());
         let env = std::env::var("TERMINAL").ok();
-        let mut names = env.iter().map(String::as_str).chain(["st", "alacritty", "kitty", "urxvt", "xterm"]);
+        let mut names =
+            env.iter()
+                .map(String::as_str)
+                .chain(["st", "alacritty", "kitty", "urxvt", "xterm"]);
         if !names.any(|t| run(Command::new(t).current_dir(&dir))) {
             self.status.set_text("No terminal found, set $TERMINAL");
         }
@@ -752,7 +842,11 @@ impl Fm {
     }
 
     fn copy_path(&self) {
-        let paths: Vec<_> = self.selected().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let paths: Vec<_> = self
+            .selected()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         self.win.clipboard().set_text(&paths.join("\n"));
     }
 
@@ -798,7 +892,9 @@ impl Fm {
 
     fn properties(&self) {
         use std::os::unix::fs::MetadataExt;
-        let Some(p) = self.selected().into_iter().next() else { return };
+        let Some(p) = self.selected().into_iter().next() else {
+            return;
+        };
         let Ok(m) = p.symlink_metadata() else { return };
         let size = if m.is_dir() {
             format!("{} items", fs::read_dir(&p).map_or(0, |d| d.count()))
@@ -806,7 +902,11 @@ impl Fm {
             human(m.len())
         };
         let mode = m.mode() & 0o7777;
-        let text = format!("{}\nSize: {size}\nModified: {}\nPermissions: {mode:o}", p.display(), date(m.mtime()));
+        let text = format!(
+            "{}\nSize: {size}\nModified: {}\nPermissions: {mode:o}",
+            p.display(),
+            date(m.mtime())
+        );
         let label = gtk::Label::builder()
             .label(text)
             .xalign(0.0)
@@ -817,9 +917,10 @@ impl Fm {
         self.popup(&label);
     }
 
-
     fn go(self: &Rc<Self>, to: PathBuf) {
-        if !to.is_dir() { return self.status.set_text("Not a directory"); }
+        if !to.is_dir() {
+            return self.status.set_text("Not a directory");
+        }
         let from = self.dir.replace(to);
         self.history.borrow_mut().push(from);
         self.forward.borrow_mut().clear();
@@ -828,7 +929,9 @@ impl Fm {
     }
 
     fn back(self: &Rc<Self>) {
-        let Some(prev) = self.history.borrow_mut().pop() else { return };
+        let Some(prev) = self.history.borrow_mut().pop() else {
+            return;
+        };
         let current = self.dir.replace(prev);
         self.forward.borrow_mut().push(current);
         self.load();
@@ -836,7 +939,9 @@ impl Fm {
     }
 
     fn forward(self: &Rc<Self>) {
-        let Some(next) = self.forward.borrow_mut().pop() else { return };
+        let Some(next) = self.forward.borrow_mut().pop() else {
+            return;
+        };
         let current = self.dir.replace(next);
         self.history.borrow_mut().push(current);
         self.load();
@@ -845,7 +950,9 @@ impl Fm {
 
     fn move_selection(&self, delta: i32) {
         let count = self.store.n_items() as i32;
-        if count == 0 { return; }
+        if count == 0 {
+            return;
+        }
         let selected = (0..count).find(|&i| self.sel.is_selected(i as u32));
         let next = match selected {
             Some(current) => (current + delta).clamp(0, count - 1),
@@ -878,7 +985,8 @@ impl Fm {
             if expanded_path.is_dir() {
                 self.go(expanded_path);
             } else {
-                self.status.set_text(&format!("Not a directory: {}", expanded_path.display()));
+                self.status
+                    .set_text(&format!("Not a directory: {}", expanded_path.display()));
             }
             return;
         }
@@ -892,9 +1000,12 @@ impl Fm {
                 self.status.set_text("Usage: :/filename");
                 return;
             }
-            let found = (0..self.store.n_items()).find(|&i| self.store.item(i)
-                .and_downcast::<glib::BoxedAnyObject>()
-                .is_some_and(|o| o.borrow::<Item>().name.to_lowercase().contains(&query)));
+            let found = (0..self.store.n_items()).find(|&i| {
+                self.store
+                    .item(i)
+                    .and_downcast::<glib::BoxedAnyObject>()
+                    .is_some_and(|o| o.borrow::<Item>().name.to_lowercase().contains(&query))
+            });
             if let Some(i) = found {
                 self.sel.unselect_all();
                 self.sel.select_item(i, true);
@@ -918,15 +1029,24 @@ impl Fm {
             "delete" => self.confirm_delete(),
             "restore" => self.restore(),
             "empty-trash" => self.confirm_empty_trash(),
-            "open" => if let Some(p) = self.selected().into_iter().next() { self.open(p); },
+            "open" => {
+                if let Some(p) = self.selected().into_iter().next() {
+                    self.open(p);
+                }
+            }
             "search" | "find" => {
                 if arg.is_empty() {
                     self.status.set_text("Usage: :search <filename>");
                 } else {
                     let query = arg.to_lowercase();
-                    let found = (0..self.store.n_items()).find(|&i| self.store.item(i)
-                        .and_downcast::<glib::BoxedAnyObject>()
-                        .is_some_and(|o| o.borrow::<Item>().name.to_lowercase().contains(&query)));
+                    let found = (0..self.store.n_items()).find(|&i| {
+                        self.store
+                            .item(i)
+                            .and_downcast::<glib::BoxedAnyObject>()
+                            .is_some_and(|o| {
+                                o.borrow::<Item>().name.to_lowercase().contains(&query)
+                            })
+                    });
                     if let Some(i) = found {
                         self.sel.unselect_all();
                         self.sel.select_item(i, true);
@@ -938,15 +1058,32 @@ impl Fm {
                 }
             }
             "keymap" | "help" => self.show_keymap(),
-            _ => self.status.set_text(&format!("Unknown command: {cmd}  (:keymap for help)")),
+            _ => self
+                .status
+                .set_text(&format!("Unknown command: {cmd}  (:keymap for help)")),
         }
     }
 
     fn command_prompt(self: &Rc<Self>) {
         const COMMANDS: &[&str] = &[
-            "back", "delete", "empty-trash", "find", "forward", "help", "hidden",
-            "home", "keymap", "mkdir", "new", "open", "refresh", "rename",
-            "restore", "search", "trash", "up",
+            "back",
+            "delete",
+            "empty-trash",
+            "find",
+            "forward",
+            "help",
+            "hidden",
+            "home",
+            "keymap",
+            "mkdir",
+            "new",
+            "open",
+            "refresh",
+            "rename",
+            "restore",
+            "search",
+            "trash",
+            "up",
         ];
 
         let win = gtk::Window::builder()
@@ -972,9 +1109,7 @@ impl Fm {
         row.add_css_class("command-input");
         let prefix = gtk::Label::new(Some(":"));
         prefix.add_css_class("command-prefix");
-        let entry = gtk::Entry::builder()
-            .hexpand(true)
-            .build();
+        let entry = gtk::Entry::builder().hexpand(true).build();
         row.append(&prefix);
         row.append(&entry);
         content.append(&row);
@@ -1005,7 +1140,12 @@ impl Fm {
         entry.connect_changed(move |e| {
             let text = e.text().to_string();
             if !completing_state.get() {
-                let token = text.trim().split_whitespace().next().unwrap_or("").to_string();
+                let token = text
+                    .trim()
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
                 *prefix_state.borrow_mut() = token;
                 index_state.set(0);
             }
@@ -1017,12 +1157,19 @@ impl Fm {
             let trimmed = text.trim();
             let has_argument = trimmed.chars().any(char::is_whitespace);
             let token = trimmed.split_whitespace().next().unwrap_or("");
-            if token.is_empty() || has_argument || token.starts_with('/') || token.starts_with('~') || token.starts_with('$') {
+            if token.is_empty()
+                || has_argument
+                || token.starts_with('/')
+                || token.starts_with('~')
+                || token.starts_with('$')
+            {
                 completion_for_changed.popdown();
                 return;
             }
 
-            let matches: Vec<&str> = COMMANDS.iter().copied()
+            let matches: Vec<&str> = COMMANDS
+                .iter()
+                .copied()
                 .filter(|name| name.starts_with(token))
                 .collect();
 
@@ -1033,13 +1180,19 @@ impl Fm {
                 let prefix_len = token.len().min(candidate.len());
                 let prefix = glib::markup_escape_text(&candidate[..prefix_len]);
                 let suffix = glib::markup_escape_text(&candidate[prefix_len..]);
-                label.set_markup(&format!("<span foreground=\"#78aef5\" weight=\"bold\">{prefix}</span>{suffix}"));
+                label.set_markup(&format!(
+                    "<span foreground=\"#78aef5\" weight=\"bold\">{prefix}</span>{suffix}"
+                ));
                 label.set_xalign(0.0);
                 button.set_child(Some(&label));
                 let target = e.clone();
                 let name = candidate.to_string();
                 button.connect_clicked(move |_| {
-                    let suffix = if name == "search" || name == "find" { " " } else { "" };
+                    let suffix = if name == "search" || name == "find" {
+                        " "
+                    } else {
+                        ""
+                    };
                     target.set_text(&format!("{name}{suffix}"));
                     target.set_position(-1);
                     target.grab_focus();
@@ -1090,7 +1243,9 @@ impl Fm {
 
             if key == gdk::Key::Tab {
                 let prefix = prefix_state.borrow().clone();
-                let matches: Vec<&str> = COMMANDS.iter().copied()
+                let matches: Vec<&str> = COMMANDS
+                    .iter()
+                    .copied()
                     .filter(|name| name.starts_with(&prefix))
                     .collect();
                 if matches.is_empty() {
@@ -1102,7 +1257,8 @@ impl Fm {
                 index_state.set(index + 1);
 
                 let current = target.text().to_string();
-                let rest = current.split_once(char::is_whitespace)
+                let rest = current
+                    .split_once(char::is_whitespace)
                     .map(|(_, rest)| rest.trim_start().to_string())
                     .unwrap_or_default();
                 let suffix = if !rest.is_empty() {
@@ -1166,14 +1322,21 @@ impl Fm {
             (":/NAME", "Find filename; use :/absolute/path to navigate"),
             (":search NAME", "Alias for :/NAME"),
             (":back / :forward / :up", "Directory history / parent"),
-            (":home / :refresh / :hidden", "Navigate / reload / toggle hidden"),
+            (
+                ":home / :refresh / :hidden",
+                "Navigate / reload / toggle hidden",
+            ),
             (":mkdir / :rename / :trash", "File operations"),
             (":restore / :empty-trash", "Trash operations"),
             (":keymap", "Show this keymap"),
             ("Esc", "Close command/keymap popup"),
         ] {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-            let k = gtk::Label::builder().label(key).width_chars(24).xalign(0.0).build();
+            let k = gtk::Label::builder()
+                .label(key)
+                .width_chars(24)
+                .xalign(0.0)
+                .build();
             k.add_css_class("dim");
             row.append(&k);
             row.append(&gtk::Label::builder().label(desc).xalign(0.0).build());
@@ -1235,8 +1398,14 @@ impl Fm {
     }
 
     fn rename(self: &Rc<Self>) {
-        let Some(old) = self.selected().into_iter().next() else { return };
-        let name = old.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let Some(old) = self.selected().into_iter().next() else {
+            return;
+        };
+        let name = old
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         let fm = self.clone();
         prompt(&self.win, "Rename", &name, move |new| {
             let to = old.with_file_name(new);
@@ -1273,7 +1442,8 @@ impl Fm {
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 files.iter().try_for_each(|path| restore_from_trash(path))
-            }).await;
+            })
+            .await;
             fm.busy.set(false);
             fm.done(result.unwrap_or_else(|_| Err(io::Error::other("Restore failed"))));
         });
@@ -1282,7 +1452,7 @@ impl Fm {
     fn confirm_empty_trash(self: &Rc<Self>) {
         let ask = gtk::Box::new(gtk::Orientation::Vertical, 4);
         ask.append(&gtk::Label::new(Some(
-            "Permanently delete every item in Trash? This cannot be undone."
+            "Permanently delete every item in Trash? This cannot be undone.",
         )));
         let yes = menu_row("Empty Trash", "");
         ask.append(&yes);
@@ -1305,8 +1475,11 @@ impl Fm {
             fm.busy.set(false);
             match result {
                 Ok(Ok(count)) => {
-                    if fm.is_trash_dir() { fm.load(); }
-                    fm.status.set_text(&format!("Trash emptied: {count} item(s) removed"));
+                    if fm.is_trash_dir() {
+                        fm.load();
+                    }
+                    fm.status
+                        .set_text(&format!("Trash emptied: {count} item(s) removed"));
                 }
                 Ok(Err(e)) => fm.status.set_text(&format!("Empty Trash failed: {e}")),
                 Err(_) => fm.status.set_text("Empty Trash task failed"),
@@ -1379,12 +1552,17 @@ fn decode_trash_path(encoded: &str) -> io::Result<PathBuf> {
     while i < bytes.len() {
         if bytes[i] == b'%' {
             if i + 2 >= bytes.len() {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid Trash path encoding"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Invalid Trash path encoding",
+                ));
             }
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid Trash path encoding"))?;
-            let value = u8::from_str_radix(hex, 16)
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid Trash path encoding"))?;
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "Invalid Trash path encoding")
+            })?;
+            let value = u8::from_str_radix(hex, 16).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "Invalid Trash path encoding")
+            })?;
             decoded.push(value);
             i += 3;
         } else {
@@ -1397,24 +1575,42 @@ fn decode_trash_path(encoded: &str) -> io::Result<PathBuf> {
 
 /// Restore one item using the original path recorded by the freedesktop Trash spec.
 fn restore_from_trash(src: &Path) -> io::Result<()> {
-    let name = src.file_name().ok_or_else(|| io::Error::other("Invalid Trash item"))?;
+    let name = src
+        .file_name()
+        .ok_or_else(|| io::Error::other("Invalid Trash item"))?;
     let info_path = trash_info_dir().join(format!("{}.trashinfo", name.to_string_lossy()));
     let info = fs::read_to_string(&info_path)?;
     let encoded = info
         .lines()
         .find_map(|line| line.strip_prefix("Path="))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Original path missing from .trashinfo"))?;
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Original path missing from .trashinfo",
+            )
+        })?;
     let original = decode_trash_path(encoded)?;
     if !original.is_absolute() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Original Trash path is not absolute"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Original Trash path is not absolute",
+        ));
     }
     if src.symlink_metadata().is_err() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "Trash item no longer exists"));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Trash item no longer exists",
+        ));
     }
     if original.symlink_metadata().is_ok() {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Restore destination already exists"));
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "Restore destination already exists",
+        ));
     }
-    let parent = original.parent().ok_or_else(|| io::Error::other("Invalid restore destination"))?;
+    let parent = original
+        .parent()
+        .ok_or_else(|| io::Error::other("Invalid restore destination"))?;
     fs::create_dir_all(parent)?;
 
     match fs::rename(src, &original) {
@@ -1506,9 +1702,11 @@ fn purge_expired_trash() -> io::Result<usize> {
         .next_file(gio::Cancellable::NONE)
         .map_err(|e| io::Error::other(e.to_string()))?
     {
-        if info.deletion_date().is_some_and(|date| date.to_unix() <= cutoff) {
-            delete_gio_tree(&entries.child(&info))
-                .map_err(|e| io::Error::other(e.to_string()))?;
+        if info
+            .deletion_date()
+            .is_some_and(|date| date.to_unix() <= cutoff)
+        {
+            delete_gio_tree(&entries.child(&info)).map_err(|e| io::Error::other(e.to_string()))?;
             removed += 1;
         }
     }
@@ -1523,9 +1721,8 @@ fn cleanup_trash(fm: &Rc<Fm>) {
                 if *fm.dir.borrow() == trash_files_dir() {
                     fm.load();
                 }
-                fm.status.set_text(&format!(
-                    "Removed {count} expired item(s) from Trash"
-                ));
+                fm.status
+                    .set_text(&format!("Removed {count} expired item(s) from Trash"));
             }
             Ok(Err(e)) => fm.status.set_text(&format!("Trash cleanup failed: {e}")),
             Err(_) => fm.status.set_text("Trash cleanup task failed"),
@@ -1536,15 +1733,16 @@ fn cleanup_trash(fm: &Rc<Fm>) {
 
 /// Copy or move `src` into `dir`. Never overwrites: clashes get " (n)".
 fn transfer(src: &Path, dir: &Path, cut: bool) -> io::Result<()> {
-    let name = src.file_name().ok_or_else(|| io::Error::other("Bad path"))?;
+    let name = src
+        .file_name()
+        .ok_or_else(|| io::Error::other("Bad path"))?;
     let destination_dir = dir.canonicalize()?;
     let source_path = src.canonicalize()?;
     let source_parent = src.parent().and_then(|parent| parent.canonicalize().ok());
 
     // Dropping into the source's own directory must never create "file (1)".
     // Treat it as a no-op for both MOVE and COPY, including symlinked paths.
-    if source_path == destination_dir
-        || source_parent.as_deref() == Some(destination_dir.as_path())
+    if source_path == destination_dir || source_parent.as_deref() == Some(destination_dir.as_path())
     {
         return Ok(());
     }
@@ -1558,7 +1756,10 @@ fn transfer(src: &Path, dir: &Path, cut: bool) -> io::Result<()> {
     while dst.symlink_metadata().is_ok() {
         let p = Path::new(name);
         let stem = p.file_stem().unwrap_or(name).to_string_lossy();
-        let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let ext = p
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_default();
         dst = destination_dir.join(format!("{stem} ({n}){ext}"));
         n += 1;
     }
@@ -1612,7 +1813,11 @@ fn expand_command_path(input: &str) -> PathBuf {
         expanded = format!("{home}/{rest}");
     }
     let path = PathBuf::from(expanded);
-    if path.is_absolute() { path } else { glib::home_dir().join(path) }
+    if path.is_absolute() {
+        path
+    } else {
+        glib::home_dir().join(path)
+    }
 }
 
 fn human(bytes: u64) -> String {
@@ -1650,7 +1855,13 @@ fn icon_for(item: &Item) -> gio::Icon {
 
 fn menu_row(label: &str, hint: &str) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-    row.append(&gtk::Label::builder().label(label).xalign(0.0).hexpand(true).build());
+    row.append(
+        &gtk::Label::builder()
+            .label(label)
+            .xalign(0.0)
+            .hexpand(true)
+            .build(),
+    );
     let key = gtk::Label::new(Some(hint));
     key.add_css_class("dim");
     row.append(&key);
@@ -1660,14 +1871,19 @@ fn menu_row(label: &str, hint: &str) -> gtk::Button {
 }
 
 fn close(w: &impl IsA<gtk::Widget>) {
-    if let Some(p) = w.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+    if let Some(p) = w
+        .ancestor(gtk::Popover::static_type())
+        .and_downcast::<gtk::Popover>()
+    {
         p.popdown();
     }
 }
 
 /// Start a program and reap it when it exits.
 fn run(cmd: &mut Command) -> bool {
-    cmd.spawn().map(|mut child| std::thread::spawn(move || child.wait())).is_ok()
+    cmd.spawn()
+        .map(|mut child| std::thread::spawn(move || child.wait()))
+        .is_ok()
 }
 
 #[derive(Clone, PartialEq)]
@@ -1680,21 +1896,33 @@ struct Drive {
 /// Hotplug filesystems (USB sticks, external disks), mounted or not.
 fn drives() -> Vec<Drive> {
     let args = ["-Pno", "PATH,HOTPLUG,FSTYPE,MOUNTPOINT,LABEL"];
-    let Ok(out) = Command::new("lsblk").args(args).output() else { return Vec::new() };
+    let Ok(out) = Command::new("lsblk").args(args).output() else {
+        return Vec::new();
+    };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
             let get = |key: &str| {
                 let rest = line.split_once(&format!("{key}=\""));
-                unescape(rest.and_then(|(_, r)| r.split_once('"')).map_or("", |(v, _)| v))
+                unescape(
+                    rest.and_then(|(_, r)| r.split_once('"'))
+                        .map_or("", |(v, _)| v),
+                )
             };
             let (dev, fs_type, mount) = (get("PATH"), get("FSTYPE"), get("MOUNTPOINT"));
             let system = mount == "/" || mount.starts_with("/boot");
-            if get("HOTPLUG") != "1" || system || ["", "swap", "crypto_LUKS"].contains(&fs_type.as_str()) {
+            if get("HOTPLUG") != "1"
+                || system
+                || ["", "swap", "crypto_LUKS"].contains(&fs_type.as_str())
+            {
                 return None;
             }
             let label = get("LABEL");
-            let name = if label.is_empty() { dev.trim_start_matches("/dev/").to_string() } else { label };
+            let name = if label.is_empty() {
+                dev.trim_start_matches("/dev/").to_string()
+            } else {
+                label
+            };
             let mount = (!mount.is_empty()).then(|| PathBuf::from(mount));
             Some(Drive { dev, name, mount })
         })
@@ -1706,7 +1934,10 @@ fn unescape(s: &str) -> String {
     let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
     while i < b.len() {
         if b[i..].starts_with(b"\\x") {
-            if let Some(v) = s.get(i + 2..i + 4).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            if let Some(v) = s
+                .get(i + 2..i + 4)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
                 out.push(v);
                 i += 4;
                 continue;
@@ -1744,13 +1975,23 @@ fn legacy_favorites_file() -> PathBuf {
 
 fn read_favorites() -> Option<Vec<PathBuf>> {
     fs::read_to_string(favorites_file()).ok().map(|content| {
-        content.lines().map(PathBuf::from).filter(|path| path.is_dir()).collect()
+        content
+            .lines()
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .collect()
     })
 }
 
 fn read_legacy_favorites() -> Vec<PathBuf> {
     fs::read_to_string(legacy_favorites_file())
-        .map(|content| content.lines().map(PathBuf::from).filter(|path| path.is_dir()).collect())
+        .map(|content| {
+            content
+                .lines()
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1759,7 +2000,11 @@ fn save_favorites(paths: &[PathBuf]) {
     if let Some(parent) = file.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let content = paths.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join("\n");
+    let content = paths
+        .iter()
+        .map(|path| path.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("\n");
     let _ = fs::write(file, content);
 }
 
@@ -1785,15 +2030,19 @@ fn sidebar_button(icon: &str, caption: &str, tip: &str) -> gtk::Button {
     button
 }
 
-
-
 thread_local!(static THUMBS: RefCell<HashMap<(PathBuf, i64), gdk::Texture>> = Default::default());
 
 /// Decode a small preview off the UI thread: pixels, width, height, stride, alpha.
 fn thumb(path: &Path) -> Option<(glib::Bytes, i32, i32, i32, bool)> {
     let pix = gdk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 128, 128, true).ok()?;
     let pix = pix.apply_embedded_orientation().unwrap_or(pix);
-    Some((pix.read_pixel_bytes(), pix.width(), pix.height(), pix.rowstride(), pix.has_alpha()))
+    Some((
+        pix.read_pixel_bytes(),
+        pix.width(),
+        pix.height(),
+        pix.rowstride(),
+        pix.has_alpha(),
+    ))
 }
 
 /// Type icon, replaced by a preview for image files.
@@ -1815,11 +2064,17 @@ fn show_icon(image: &gtk::Image, item: &Item, icon_size: i32, preview_size: i32)
     let image = image.clone();
     glib::spawn_future_local(async move {
         let path = key.0.clone();
-        let Ok(Some((data, w, h, stride, alpha))) = gio::spawn_blocking(move || thumb(&path)).await else {
+        let Ok(Some((data, w, h, stride, alpha))) = gio::spawn_blocking(move || thumb(&path)).await
+        else {
             return;
         };
-        let format = if alpha { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
-        let texture: gdk::Texture = gdk::MemoryTexture::new(w, h, format, &data, stride as usize).upcast();
+        let format = if alpha {
+            gdk::MemoryFormat::R8g8b8a8
+        } else {
+            gdk::MemoryFormat::R8g8b8
+        };
+        let texture: gdk::Texture =
+            gdk::MemoryTexture::new(w, h, format, &data, stride as usize).upcast();
         THUMBS.with(|c| {
             let mut cache = c.borrow_mut();
             if cache.len() > 1500 {
@@ -1865,7 +2120,10 @@ fn grid_factory(store: &gio::ListStore) -> gtk::SignalListItemFactory {
         let drag_cell = cell.clone();
         drag.connect_prepare(move |_, _, _| {
             let index = drag_cell.widget_name().parse::<u32>().ok()?;
-            let object = store_for_drag.item(index)?.downcast::<glib::BoxedAnyObject>().ok()?;
+            let object = store_for_drag
+                .item(index)?
+                .downcast::<glib::BoxedAnyObject>()
+                .ok()?;
             let item = object.borrow::<Item>();
             let file = gio::File::for_path(&item.path);
             let files = gdk::FileList::from_array(std::slice::from_ref(&file));
@@ -1880,7 +2138,9 @@ fn grid_factory(store: &gio::ListStore) -> gtk::SignalListItemFactory {
             ]))
         });
         cell.add_controller(drag);
-        o.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&cell));
+        o.downcast_ref::<gtk::ListItem>()
+            .unwrap()
+            .set_child(Some(&cell));
     });
     factory.connect_bind(|_, o| {
         let li = o.downcast_ref::<gtk::ListItem>().unwrap();
@@ -1894,7 +2154,10 @@ fn grid_factory(store: &gio::ListStore) -> gtk::SignalListItemFactory {
         } else {
             image.add_css_class("file");
         }
-        cell.last_child().and_downcast::<gtk::Label>().unwrap().set_text(&item.name);
+        cell.last_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap()
+            .set_text(&item.name);
         cell.set_tooltip_text(Some(&item.name));
         cell.set_widget_name(&li.position().to_string());
     });
@@ -1902,7 +2165,12 @@ fn grid_factory(store: &gio::ListStore) -> gtk::SignalListItemFactory {
 }
 
 /// Small modal for entering a file name. Enter accepts, Escape cancels.
-fn prompt(parent: &gtk::ApplicationWindow, title: &str, text: &str, done: impl Fn(String) + 'static) {
+fn prompt(
+    parent: &gtk::ApplicationWindow,
+    title: &str,
+    text: &str,
+    done: impl Fn(String) + 'static,
+) {
     let entry = gtk::Entry::builder()
         .text(text)
         .width_chars(34)
@@ -2084,12 +2352,17 @@ fn build(app: &gtk::Application) {
         (xdg(U::Pictures), "folder-pictures-symbolic", "Pictures"),
         (xdg(U::Videos), "folder-videos-symbolic", "Videos"),
         (Some(trash_dir), "user-trash-symbolic", "Trash"),
-        (Some(PathBuf::from("/")), "drive-harddisk-symbolic", "Computer"),
+        (
+            Some(PathBuf::from("/")),
+            "drive-harddisk-symbolic",
+            "Computer",
+        ),
     ];
 
     let favorites_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     places_column.append(&favorites_box);
-    let defaults: Vec<(PathBuf, String, String)> = wanted.into_iter()
+    let defaults: Vec<(PathBuf, String, String)> = wanted
+        .into_iter()
         .filter_map(|(path, icon, caption)| {
             path.map(|path| (path, icon.to_string(), caption.to_string()))
         })
@@ -2098,26 +2371,32 @@ fn build(app: &gtk::Application) {
     // A v2 file is the complete Places list, including explicit removals of built-ins.
     // When absent, preserve custom favorites saved by the previous version.
     let initial_favorites: Vec<(PathBuf, String, String)> = if let Some(saved) = read_favorites() {
-        saved.into_iter().map(|path| {
-            let known = defaults.iter().find(|(default, _, _)| default == &path);
-            let (icon, caption) = known
-                .map(|(_, icon, caption)| (icon.clone(), caption.clone()))
-                .unwrap_or_else(|| {
-                    let caption = path.file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or_else(|| path.display().to_string());
-                    ("folder-symbolic".to_string(), caption)
-                });
-            (path, icon, caption)
-        }).filter(|(path, _, _)| path.is_dir()).collect()
+        saved
+            .into_iter()
+            .map(|path| {
+                let known = defaults.iter().find(|(default, _, _)| default == &path);
+                let (icon, caption) = known
+                    .map(|(_, icon, caption)| (icon.clone(), caption.clone()))
+                    .unwrap_or_else(|| {
+                        let caption = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or_else(|| path.display().to_string());
+                        ("folder-symbolic".to_string(), caption)
+                    });
+                (path, icon, caption)
+            })
+            .filter(|(path, _, _)| path.is_dir())
+            .collect()
     } else {
         let mut initial = defaults;
         for path in read_legacy_favorites() {
             if initial.iter().any(|(saved, _, _)| saved == &path) {
                 continue;
             }
-            let caption = path.file_name()
+            let caption = path
+                .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| path.display().to_string());
@@ -2251,9 +2530,8 @@ fn build(app: &gtk::Application) {
         .child(&root)
         .build();
 
-    let initial_favorite_paths: Vec<PathBuf> = places.iter()
-        .map(|(path, _)| path.clone())
-        .collect();
+    let initial_favorite_paths: Vec<PathBuf> =
+        places.iter().map(|(path, _)| path.clone()).collect();
 
     let fm = Rc::new(Fm {
         win: win.clone(),
@@ -2286,7 +2564,10 @@ fn build(app: &gtk::Application) {
     });
 
     // Place click and right-click handlers.
-    let favorite_buttons: Vec<(PathBuf, gtk::Button)> = fm.places.borrow().iter()
+    let favorite_buttons: Vec<(PathBuf, gtk::Button)> = fm
+        .places
+        .borrow()
+        .iter()
         .map(|(path, button)| (path.clone(), button.clone()))
         .collect();
     for (path, button) in favorite_buttons {
@@ -2310,11 +2591,14 @@ fn build(app: &gtk::Application) {
     fm.hidden.connect_toggled(move |_| f.load());
 
     let f = fm.clone();
-    fm.sel.connect_selection_changed(move |_, _, _| f.update_preview());
+    fm.sel
+        .connect_selection_changed(move |_, _, _| f.update_preview());
 
     let f = fm.clone();
     grid.connect_activate(move |_, pos| {
-        let Some(o) = f.store.item(pos).and_downcast::<glib::BoxedAnyObject>() else { return };
+        let Some(o) = f.store.item(pos).and_downcast::<glib::BoxedAnyObject>() else {
+            return;
+        };
         let path = o.borrow::<Item>().path.clone();
         f.open(path);
     });
@@ -2324,10 +2608,7 @@ fn build(app: &gtk::Application) {
         glib::Type::INVALID,
         gdk::DragAction::COPY | gdk::DragAction::MOVE,
     );
-    drop_target.set_types(&[
-        gio::File::static_type(),
-        gdk::FileList::static_type(),
-    ]);
+    drop_target.set_types(&[gio::File::static_type(), gdk::FileList::static_type()]);
     let drop_area = area.clone();
     drop_target.connect_enter(move |target, _, _| {
         drop_area.add_css_class("drop-active");
@@ -2356,7 +2637,8 @@ fn build(app: &gtk::Application) {
             return false;
         }
         let destination = f.drop_destination(x, y);
-        let move_files = target.current_drop()
+        let move_files = target
+            .current_drop()
             .and_then(|drop| drop.drag())
             .is_some_and(|drag| drag.selected_action() == gdk::DragAction::MOVE);
         f.drop_paths(paths, destination, move_files);
@@ -2449,8 +2731,14 @@ fn build(app: &gtk::Application) {
                     f.hidden.set_active(!f.hidden.is_active());
                     return glib::Propagation::Stop;
                 }
-                K::h => { f.back(); return glib::Propagation::Stop; }
-                K::l => { f.forward(); return glib::Propagation::Stop; }
+                K::h => {
+                    f.back();
+                    return glib::Propagation::Stop;
+                }
+                K::l => {
+                    f.forward();
+                    return glib::Propagation::Stop;
+                }
                 K::c => f.copy(false),
                 K::x => f.copy(true),
                 K::v => f.paste(),
@@ -2481,7 +2769,11 @@ fn build(app: &gtk::Application) {
         let f = fm.clone();
         mouse.connect_pressed(move |gesture, _, _, _| {
             gesture.set_state(gtk::EventSequenceState::Claimed);
-            if is_back { f.back(); } else { f.forward(); }
+            if is_back {
+                f.back();
+            } else {
+                f.forward();
+            }
         });
         win.add_controller(mouse);
     }
@@ -2504,7 +2796,9 @@ fn build(app: &gtk::Application) {
 }
 
 fn main() -> glib::ExitCode {
-    let app = gtk::Application::builder().application_id("io.github.dev-mahiru.Raku").build();
+    let app = gtk::Application::builder()
+        .application_id("io.github.dev-mahiru.Raku")
+        .build();
     app.connect_activate(build);
     app.run()
 }
