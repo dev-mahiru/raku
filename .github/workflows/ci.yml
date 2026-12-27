@@ -75,14 +75,15 @@ jobs:
               "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$path?ref=main")"
             sha="$(printf '%s' "$current" | jq -r '.sha // empty')"
 
+            payload_file="$(mktemp)"
             if [ -n "$sha" ]; then
-              payload="$(jq -n --rawfile content "$encoded_file" \
+              jq -n --rawfile content "$encoded_file" \
                 --arg message "chore: format source and add Cargo.lock" --arg sha "$sha" \
-                '{message:$message,content:$content,sha:$sha,branch:"main"}')"
+                '{message:$message,content:$content,sha:$sha,branch:"main"}' > "$payload_file"
             else
-              payload="$(jq -n --rawfile content "$encoded_file" \
+              jq -n --rawfile content "$encoded_file" \
                 --arg message "chore: format source and add Cargo.lock" \
-                '{message:$message,content:$content,branch:"main"}')"
+                '{message:$message,content:$content,branch:"main"}' > "$payload_file"
             fi
             rm -f "$encoded_file"
 
@@ -91,8 +92,9 @@ jobs:
               --header "Authorization: Bearer $GH_TOKEN" \
               --header "X-GitHub-Api-Version: 2022-11-28" \
               --header "Content-Type: application/json" \
-              --data "$payload" \
+              --data-binary "@$payload_file" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$path"
+            rm -f "$payload_file"
           }
 
           if [ "$RUST_FORMAT_CHANGED" = "true" ]; then
