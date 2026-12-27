@@ -34,3 +34,11 @@ jobs:
 
       - name: Build release
         run: cargo build --release
+
+      - name: Upload release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: raku-linux-x86_64
+          path: target/release/raku
+          if-no-files-found: error
+          retention-days: 7
