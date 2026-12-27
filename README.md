@@ -92,7 +92,7 @@ To download the latest build:
 
 1. Open [Actions](https://github.com/dev-mahiru/raku/actions).
 2. Select the latest successful **CI** run.
-3. Download `raku-linux-x86_64 under **Artifacts**.
+3. Download the `raku-linux-x86_64` artifact under **Artifacts**.
 
 Artifacts are retained for 30 days. The binary is dynamically linked and requires GTK4 and its runtime dependencies on the target system.
 
