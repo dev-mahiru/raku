@@ -15,10 +15,16 @@ jobs:
     name: Build on Ubuntu
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/dev-mahiru/raku/tarball/main \
+            --output /tmp/raku-source.tar.gz
+          tar -xzf /tmp/raku-source.tar.gz --strip-components=1 -C "$GITHUB_WORKSPACE"
 
       - name: Install system dependencies
         run: |
