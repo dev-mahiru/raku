@@ -68,7 +68,7 @@ jobs:
           update_file() {
             path="$1"
             encoded="$(base64 -w0 "$path")"
-            current="$(curl --fail --silent --show-error \
+            current="$(curl --silent --show-error \
               --header "Accept: application/vnd.github+json" \
               --header "Authorization: Bearer $GH_TOKEN" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$path?ref=main")"
