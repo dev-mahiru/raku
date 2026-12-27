@@ -67,7 +67,8 @@ jobs:
         run: |
           update_file() {
             path="$1"
-            encoded="$(base64 -w0 "$path")"
+            encoded_file="$(mktemp)"
+            base64 -w0 "$path" > "$encoded_file"
             current="$(curl --silent --show-error \
               --header "Accept: application/vnd.github+json" \
               --header "Authorization: Bearer $GH_TOKEN" \
@@ -75,14 +76,15 @@ jobs:
             sha="$(printf '%s' "$current" | jq -r '.sha // empty')"
 
             if [ -n "$sha" ]; then
-              payload="$(jq -n --arg message "chore: format source and add Cargo.lock" \
-                --arg content "$encoded" --arg sha "$sha" \
+              payload="$(jq -n --rawfile content "$encoded_file" \
+                --arg message "chore: format source and add Cargo.lock" --arg sha "$sha" \
                 '{message:$message,content:$content,sha:$sha,branch:"main"}')"
             else
-              payload="$(jq -n --arg message "chore: format source and add Cargo.lock" \
-                --arg content "$encoded" \
+              payload="$(jq -n --rawfile content "$encoded_file" \
+                --arg message "chore: format source and add Cargo.lock" \
                 '{message:$message,content:$content,branch:"main"}')"
             fi
+            rm -f "$encoded_file"
 
             curl --fail-with-body --silent --show-error --request PUT \
               --header "Accept: application/vnd.github+json" \
